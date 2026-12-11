@@ -1,2 +1,34 @@
-# BarcodeBridge
-Scan one or many barcodes on Android, preview your worksheet, and send each code to the right cell in desktop Excel. No cloud required.
+# Barcode Bridge
+
+**Use your Android camera as a barcode scanner for desktop Excel.** Preview the workbook on your phone, choose the exact worksheet cell, and scan. No account, cloud upload, Excel add-in, or clipboard relay.
+
+[Releases](../../releases) · [Quick start](docs/START-HERE.txt) · [Build from source](CONTRIBUTING.md)
+
+| Scan one | Scan a batch |
+| --- | --- |
+| Pick a cell in the worksheet preview, then scan a barcode. | Capture several barcodes in one frame. Assign each value to its own cell or ignore it. Review your choices before saving. |
+
+## Try it
+
+1. On your **Windows PC**, extract the Windows ZIP, open `BarcodeBridge.exe`, and choose a local workbook. Start with a copy.
+2. On **Android**, install the APK. Put both devices on the same trusted local network.
+3. Tap **Scan pairing QR** and point your phone at the QR on your PC. Choose a worksheet and go to a cell, or tap **Scan multiple barcodes**.
+
+Requires Android 7+, 64-bit Windows 10/11, and desktop Microsoft Excel. The Windows executable is not commercially code-signed. No iPhone, web Excel, or Google Sheets support yet.
+
+## What it does
+
+- Shows worksheet values, row numbers and column letters. Jump directly to a cell such as `C42`.
+- Reads UPC/EAN, Code 39/128, QR, Data Matrix and other ZXing formats. Decoding runs on the phone.
+- Preserves leading zeroes and writes literal text. Asks before overwriting and refuses a write if the cell changed since preview.
+- Uses encrypted local pairing. The PC receiver starts a fresh session on launch; stop it when you're done.
+
+Batch saves are confirmed one cell at a time. If a save fails, confirmed writes stay in Excel and remaining codes can be reviewed. Layout, lighting, and print quality affect how many codes one frame can read.
+
+## Under the hood
+
+`android/` contains the native Java client and decoder tests. `receiver/` contains the Go receiver and the PowerShell bridge to Excel. The phone pins the receiver certificate from the pairing QR. See [SECURITY.md](SECURITY.md) for reporting and pairing precautions.
+
+PRs are welcome, especially for device compatibility, accessibility, and reproducible camera fixtures. If this saves you retyping, a ⭐ helps others find it.
+
+MIT license. Third-party notices are in [docs](docs/).

@@ -1,0 +1,27 @@
+name: Checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: receiver/go.mod
+          cache-dependency-path: receiver/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: go test ./...
+        working-directory: receiver
+      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o /tmp/BarcodeBridge.exe .
+        working-directory: receiver
+      - run: bash android/bootstrap-sdk.sh && bash android/test.sh
+      - name: Verify Android build with an ephemeral CI key
+        run: |
+          printf '%s\n' local-ci-test-only > /tmp/barcode-ci.pass
+          keytool -genkeypair -storetype PKCS12 -alias ci -dname CN=CI -keyalg EC -validity 2 -keystore /tmp/barcode-ci.p12 -storepass:file /tmp/barcode-ci.pass
+          SIGNING_KEY=/tmp/barcode-ci.p12 SIGNING_PASS_FILE=/tmp/barcode-ci.pass bash android/build.sh

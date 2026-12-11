@@ -1,0 +1,76 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestCellWorkflow(t *testing.T) {
+	var value string
+	const stamp = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const changed = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	h := routes("pair-key", func(q query) (json.RawMessage, error) {
+		switch q.Action {
+		case "sheets":
+			return json.RawMessage(`{"book":"Example.xlsx","sheets":["Inventory","Parts"]}`), nil
+		case "preview":
+			if q.Sheet != "Parts" || q.Row != 42 || q.Col != 3 {
+				t.Fatalf("wrong preview target %+v", q)
+			}
+			token := stamp
+			if value != "" {
+				token = changed
+			}
+			return json.Marshal(map[string]any{"rows": [][]any{{map[string]any{"text": value, "token": token, "occupied": value != ""}}}})
+		case "write":
+			if q.Sheet != "Parts" || q.Row != 42 || q.Col != 3 {
+				t.Fatalf("wrong write target %+v", q)
+			}
+			if (value == "" && q.Token != stamp) || (value != "" && (q.Token != changed || !q.Replace)) {
+				return json.RawMessage(`{"conflict":true}`), nil
+			}
+			value = q.Barcode
+			return json.RawMessage(`{"saved":true}`), nil
+		}
+		t.Fatal("unexpected action")
+		return nil, nil
+	})
+	do := func(auth, body string) (int, string) {
+		r := httptest.NewRequest(http.MethodPost, "/api", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+auth)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	if code, _ := do("bad", `{"action":"sheets"}`); code != 401 {
+		t.Fatal(code)
+	}
+	if _, res := do("pair-key", `{"action":"sheets"}`); !strings.Contains(res, "Inventory") {
+		t.Fatal(res)
+	}
+	if _, res := do("pair-key", `{"action":"preview","sheet":"Parts","row":42,"col":3}`); !strings.Contains(res, stamp) {
+		t.Fatal(res)
+	}
+	write := func(token, barcode string, replace bool) (int, string) {
+		b, _ := json.Marshal(query{Action: "write", Sheet: "Parts", Row: 42, Col: 3, Token: token, Barcode: barcode, Replace: replace})
+		return do("pair-key", string(b))
+	}
+	if _, res := write(stamp, "000012345", false); !strings.Contains(res, "saved") || value != "000012345" {
+		t.Fatal(res, value)
+	}
+	if _, res := write(stamp, "stale", true); !strings.Contains(res, "conflict") {
+		t.Fatal(res)
+	}
+	if _, res := write(changed, "unconfirmed", false); !strings.Contains(res, "conflict") {
+		t.Fatal(res)
+	}
+	if code, _ := write(changed, "line\nbreak", true); code != 400 {
+		t.Fatal(code)
+	}
+	if _, res := write(changed, "=1+1", true); !strings.Contains(res, "saved") || value != "=1+1" {
+		t.Fatal(res, value)
+	}
+}

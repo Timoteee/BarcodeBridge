@@ -1,0 +1,9 @@
+android/build/
+receiver/*.exe
+*.apk
+*.idsig
+*.jks
+*.p12
+*.keystore
+*.pass
+.env*
