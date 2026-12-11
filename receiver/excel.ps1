@@ -40,7 +40,17 @@ try {
             if ($s.Visible -ne -1) { throw 'Choose a visible worksheet.' }
             $row = [int]$q.row; $col = [int]$q.col
             if ($row -lt 1 -or $row -gt $s.Rows.Count -or $col -lt 1 -or $col -gt $s.Columns.Count) { throw 'That row or column does not exist in this worksheet.' }
-            if ($q.action -eq 'preview') {
+            if ($q.action -eq 'cellText') {
+                $cell = $s.Cells.Item($row,$col)
+                $value = $cell.Value2
+                if ($value -is [string]) { $text = $value }
+                elseif ($null -eq $value) { $text = '' }
+                else {
+                    $text = [string]$cell.Text
+                    if ($text -match '^#+$') { $text = [string]$value }
+                }
+                Reply @{text=$text}
+            } elseif ($q.action -eq 'preview') {
                 $rows = @()
                 for ($r=$row; $r -le [Math]::Min($row+11,$s.Rows.Count); $r++) {
                     $cells = @()

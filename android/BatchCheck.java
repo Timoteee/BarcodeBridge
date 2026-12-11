@@ -33,6 +33,19 @@ public class BatchCheck {
         Set<BatchPlan.Entry<String>> saved=new HashSet<>();
         while (plan.next()!=null) {BatchPlan.Entry<String> e=plan.next();saved.add(e);e.saved=true;}
         verify(saved.equals(new HashSet<>(Arrays.asList(one,two))),"Only assigned codes saved");
+        for(int degrees:new int[]{0,90,180,270,17,-31,44,137,222,319}){
+            int side=760;byte[] angled=new byte[side*side];Arrays.fill(angled,(byte)255);
+            BitMatrix m=new MultiFormatWriter().encode("DEMO-123456",BarcodeFormat.CODE_128,470,88);
+            double a=Math.toRadians(degrees),cos=Math.cos(a),sin=Math.sin(a);
+            for(int r=0;r<side;r++)for(int c=0;c<side;c++){
+                double x=c-side/2.0,y=r-side/2.0;
+                int sx=(int)Math.round(cos*x+sin*y+m.getWidth()/2.0),sy=(int)Math.round(-sin*x+cos*y+m.getHeight()/2.0);
+                if(sx>=0&&sx<m.getWidth()&&sy>=0&&sy<m.getHeight()&&m.get(sx,sy))angled[r*side+c]=0;
+            }
+            Result result=AngleScan.scan(angled,side,side,true,Collections.emptySet(),Collections.emptyList());
+            verify(result!=null&&result.getText().equals("DEMO-123456"),"Read synthetic label rotated "+degrees+" degrees");
+        }
+        System.out.println("Rotated linear labels passed at 10 angles.");
         System.out.println("Mixed UPC-family, Code 128 and QR capture: passed; assignment, duplicate prevention, clearing and skipping unselected codes: passed.");
     }
 }

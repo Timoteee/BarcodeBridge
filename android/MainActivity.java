@@ -158,6 +158,11 @@ public class MainActivity extends Activity {
         scan.setEnabled(selected!=null&&!busy);type.setEnabled(selected!=null&&!busy);
         if(scan.isEnabled()){scan.setBackgroundTintList(ColorStateList.valueOf(NAV));scan.setTextColor(Color.WHITE);}
         flex(write,scan);flex(write,type);root.addView(write);
+        LinearLayout cellActions=line();
+        Button copy=button("Copy text",()->readCellText(false));
+        Button above=button("Copy from above",()->readCellText(true));
+        copy.setEnabled(selected!=null&&!busy);above.setEnabled(selected!=null&&selected.row>1&&!busy);
+        flex(cellActions,copy);flex(cellActions,above);root.addView(cellActions);
     }
     private void tile(LinearLayout l,String value,int width,int color,Runnable tap){
         TextView t=label(value,14);t.setBackgroundColor(color);t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);t.setGravity(Gravity.CENTER_VERTICAL);
@@ -254,6 +259,29 @@ public class MainActivity extends Activity {
         request(cellQuery("preview",sheet,row,col),res->{
             notice=res.has("error")?(prefix+" "+res.optString("error")).trim():prefix;
             rows=res.optJSONArray("rows");maxRow=res.optInt("maxRow",maxRow);maxCol=res.optInt("maxCol",maxCol);render();
+        });render();
+    }
+    private void readCellText(boolean above){
+        Target t=selected;
+        if(busy||t==null||(above&&t.row<2))return;
+        request(cellQuery("cellText",t.sheet,above?t.row-1:t.row,t.col),reply->{
+            if(reply.has("error")){
+                notice=reply.optString("error");
+                if(notice.equals("Invalid worksheet or cell."))notice="Update the Windows receiver to use cell copying.";
+                render();return;
+            }
+            render();
+            String value=reply.optString("text");
+            if(value.isEmpty()){toast(above?"The cell above is empty.":"This cell has no text.");return;}
+            if(above){send(value);return;}
+            android.content.ClipData clip=android.content.ClipData.newPlainText("Excel cell text",value);
+            if(Build.VERSION.SDK_INT>=33){
+                android.os.PersistableBundle flags=new android.os.PersistableBundle();
+                flags.putBoolean("android.content.extra.IS_SENSITIVE",true);
+                clip.getDescription().setExtras(flags);
+            }
+            ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(clip);
+            if(Build.VERSION.SDK_INT<33)toast("Copied "+t.label());
         });render();
     }
     private void manual(){
@@ -392,7 +420,7 @@ public class MainActivity extends Activity {
                     if(p.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
                     Camera.Size best=null;
                     for(Camera.Size z:p.getSupportedPreviewSizes())
-                        if(best==null||Math.abs(z.width-1280)<Math.abs(best.width-1280))best=z;
+                        if(best==null||Math.abs(z.width-(multi?1920:1280))<Math.abs(best.width-(multi?1920:1280)))best=z;
                     if(best!=null)p.setPreviewSize(best.width,best.height);
                     camera.setParameters(p);camera.setPreviewDisplay(h);camera.startPreview();if(!multi)frame(id);
                 }catch(Exception e){stopCamera();scanning=false;render();toast("The rear camera is not available.");}
@@ -405,7 +433,7 @@ public class MainActivity extends Activity {
         if(camera==null||id!=scanId)return;
         camera.setOneShotPreviewCallback((data,c)->{
             if(id!=scanId)return;
-            if(data==null){frame(id);return;}
+            if(data==null){captureInProgress=false;if(!batchCamera)frame(id);return;}
             Camera.Size size=c.getParameters().getPreviewSize();
             final boolean multi=batchCamera;
             decoder.execute(()->{
@@ -426,6 +454,10 @@ public class MainActivity extends Activity {
                     byte[] rotated=new byte[size.width*size.height];
                     for(int y=0;y<size.height;y++)for(int x=0;x<size.width;x++)rotated[x*size.height+size.height-1-y]=data[y*size.width+x];
                     value=decode(rotated,size.height,size.width);
+                }
+                if(value==null&&!pairing&&id==scanId){
+                    Result skewed=AngleScan.scan(data,size.width,size.height,true,Collections.emptySet(),Collections.emptyList());
+                    if(skewed!=null)value=skewed.getText();
                 }
                 final String found=pairing&&!valueOrEmpty(value).startsWith("https://")?null:value;
                 runOnUiThread(()->{

@@ -16,6 +16,11 @@ func TestCellWorkflow(t *testing.T) {
 		switch q.Action {
 		case "sheets":
 			return json.RawMessage(`{"book":"Example.xlsx","sheets":["Inventory","Parts"]}`), nil
+		case "cellText":
+			if q.Sheet != "Parts" || q.Row != 41 || q.Col != 3 {
+				t.Fatalf("wrong copy source %+v", q)
+			}
+			return json.Marshal(map[string]string{"text": "000123 label with spaces"})
 		case "preview":
 			if q.Sheet != "Parts" || q.Row != 42 || q.Col != 3 {
 				t.Fatalf("wrong preview target %+v", q)
@@ -52,6 +57,9 @@ func TestCellWorkflow(t *testing.T) {
 		t.Fatal(res)
 	}
 	if _, res := do("pair-key", `{"action":"preview","sheet":"Parts","row":42,"col":3}`); !strings.Contains(res, stamp) {
+		t.Fatal(res)
+	}
+	if _, res := do("pair-key", `{"action":"cellText","sheet":"Parts","row":41,"col":3}`); !strings.Contains(res, "000123 label with spaces") {
 		t.Fatal(res)
 	}
 	write := func(token, barcode string, replace bool) (int, string) {

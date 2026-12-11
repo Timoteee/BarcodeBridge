@@ -92,14 +92,14 @@ func routes(token string, call func(query) (json.RawMessage, error)) http.Handle
 			return
 		}
 		if q.Action != "sheets" {
-			if (q.Action != "write" && q.Action != "preview") || q.Row < 1 || q.Row > 1048576 || q.Col < 1 || q.Col > 16384 || q.Sheet == "" || len(q.Sheet) > 128 {
+			if (q.Action != "write" && q.Action != "preview" && q.Action != "cellText") || q.Row < 1 || q.Row > 1048576 || q.Col < 1 || q.Col > 16384 || q.Sheet == "" || len(q.Sheet) > 128 {
 				fail(400, "Invalid worksheet or cell.")
 				return
 			}
 		}
 		if q.Action == "write" {
 			if len(q.Token) != 44 || len(q.Barcode) == 0 || len(q.Barcode) > 2048 || strings.IndexFunc(q.Barcode, func(r rune) bool { return r < 32 || r == 127 }) >= 0 {
-				fail(400, "Barcode must contain 1–2048 bytes of printable text.")
+				fail(400, "Use one line of text, up to 2,048 bytes.")
 				return
 			}
 		}

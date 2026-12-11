@@ -7,7 +7,7 @@ jar="$sdk/android-35/android.jar"
 key="${SIGNING_KEY:?Set SIGNING_KEY to the path of your keystore}"
 mkdir -p build/classes build/dex
 "$bt/aapt2" link -I "$jar" --manifest AndroidManifest.xml -o build/base.apk
-java -jar "$sdk/ecj.jar" -nowarn -proc:none -source 8 -target 8 -cp "$jar:$sdk/zxing.jar" -d build/classes MainActivity.java BatchScan.java BatchPlan.java
+java -jar "$sdk/ecj.jar" -nowarn -proc:none -source 8 -target 8 -cp "$jar:$sdk/zxing.jar" -d build/classes MainActivity.java BatchScan.java BatchPlan.java AngleScan.java
 "$bt/d8" --release --min-api 24 --lib "$jar" --output build/dex $(find build/classes -name '*.class') "$sdk/zxing.jar"
 cd build
 zip -q -j base.apk dex/classes.dex

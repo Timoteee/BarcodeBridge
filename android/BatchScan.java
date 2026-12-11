@@ -20,6 +20,9 @@ final class BatchScan {
         byte[] rotated=new byte[w*h];
         for(int r=0;r<h;r++)for(int c=0;c<w;c++)rotated[c*h+h-1-r]=y[r*w+c];
         pass(found,rotated,h,w);
+        ArrayList<Result> angled=new ArrayList<>();
+        if(found.size()<LIMIT)AngleScan.scan(y,w,h,false,found.keySet(),angled);
+        collect(found,angled.toArray(new Result[0]));
         return new ArrayList<>(found.values());
     }
     private static void collect(Map<String,Code> out,Result[] results){
