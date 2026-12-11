@@ -13,7 +13,7 @@ Linux build host with JDK 21, Go 1.26.4, curl, unzip, zip, and keytool:
 ./android/bootstrap-sdk.sh
 ./android/test.sh
 (cd receiver && go test ./...)
-(cd receiver && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o BarcodeBridge.exe .)
+./receiver/build-windows.sh
 ```
 
 To build a signed APK, create your own Android signing key with keytool, put

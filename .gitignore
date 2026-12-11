@@ -7,3 +7,5 @@ receiver/*.exe
 *.keystore
 *.pass
 .env*
+
+*.syso

@@ -18,6 +18,13 @@ public class BatchCheck {
         paint(frame,width,BarcodeFormat.QR_CODE,"ignore-this",700,25,200,200);
         List<BatchScan.Code> codes=BatchScan.read(frame,width,height);
         verify(codes.size()==3,"Found "+codes.size()+" codes, expected 3");
+        for(BatchScan.Code code:codes){
+            verify(code.located(),"Missing highlight for "+code.format);
+            for(ResultPoint point:code.points)verify(point.getX()>=0&&point.getX()<width&&point.getY()>=0&&point.getY()<height,"Highlight outside camera frame");
+            float x=code.points[0].getX(),y=code.points[0].getY();
+            if(code.value.equals("000123"))verify(x<540&&y<185,"First highlight does not cover the first printed barcode");
+            if(code.value.equals("4006381333931"))verify(x>600&&y>485,"Second highlight does not cover the second printed barcode");
+        }
         Map<String,BatchPlan.Entry<String>> entries=new HashMap<>();
         BatchPlan<String> plan=new BatchPlan<>(codes);
         for(BatchPlan.Entry<String> e:plan.entries)entries.put(e.code.value,e);

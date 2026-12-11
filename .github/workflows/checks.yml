@@ -17,7 +17,7 @@ jobs:
           java-version: '21'
       - run: go test ./...
         working-directory: receiver
-      - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o /tmp/BarcodeBridge.exe .
+      - run: bash build-windows.sh /tmp/BarcodeBridge.exe
         working-directory: receiver
       - run: bash android/bootstrap-sdk.sh && bash android/test.sh
       - name: Verify Android build with an ephemeral CI key

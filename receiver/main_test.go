@@ -30,6 +30,15 @@ func TestCellWorkflow(t *testing.T) {
 				token = changed
 			}
 			return json.Marshal(map[string]any{"rows": [][]any{{map[string]any{"text": value, "token": token, "occupied": value != ""}}}})
+		case "clear":
+			if q.Sheet != "Parts" || q.Row != 42 || q.Col != 3 {
+				t.Fatalf("wrong clear target %+v", q)
+			}
+			if q.Token != changed {
+				return json.RawMessage(`{"conflict":true}`), nil
+			}
+			value = ""
+			return json.RawMessage(`{"saved":true}`), nil
 		case "write":
 			if q.Sheet != "Parts" || q.Row != 42 || q.Col != 3 {
 				t.Fatalf("wrong write target %+v", q)
@@ -81,4 +90,18 @@ func TestCellWorkflow(t *testing.T) {
 	if _, res := write(changed, "=1+1", true); !strings.Contains(res, "saved") || value != "=1+1" {
 		t.Fatal(res, value)
 	}
+	clear := func(stamp string, confirm bool) (int, string) {
+		data, _ := json.Marshal(query{Action: "clear", Sheet: "Parts", Row: 42, Col: 3, Token: stamp, Replace: confirm})
+		return do("pair-key", string(data))
+	}
+	if code, _ := clear(changed, false); code != 400 || value == "" {
+		t.Fatal("clear without confirmation", code, value)
+	}
+	if _, res := clear(stamp, true); !strings.Contains(res, "conflict") || value == "" {
+		t.Fatal("clear from stale preview", res, value)
+	}
+	if _, res := clear(changed, true); !strings.Contains(res, "saved") || value != "" {
+		t.Fatal("confirmed clear", res, value)
+	}
+
 }

@@ -43,6 +43,8 @@ public class MainActivity extends Activity {
     private String batchNotice="";
     private boolean captureInProgress;
     private boolean batchSaving;
+    private boolean pickingCode;
+    private int previewRotation;
     private String notice="";
     private static final int NAV=0xff173c33, INK=0xff12241f, LIGHT=0xfff0f5f2, PALE=0xffd8eade;
 
@@ -63,7 +65,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onPause() {super.onPause(); if(scanning){ stopCamera(); scanning=false;render(); }}
     @Override protected void onDestroy() {stopCamera();network.shutdownNow();decoder.shutdownNow();super.onDestroy();}
-    @Override public void onBackPressed(){if(scanning){stopCamera();scanning=false;render();}else if(assigning!=null&&!busy){assigning=null;render();}else if(batch!=null&&!busy){finishBatch();}else if(!busy)super.onBackPressed();}
+    @Override public void onBackPressed(){if(pickingCode){pickingCode=false;render();}else if(scanning){stopCamera();scanning=false;render();}else if(assigning!=null&&!busy){assigning=null;render();}else if(batch!=null&&!busy){finishBatch();}else if(!busy)super.onBackPressed();}
     @Override public void onRequestPermissionsResult(int code,String[] p,int[] results) {
         super.onRequestPermissionsResult(code,p,results);
         if(code==1&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED) openScanner(pairing,batchCamera);
@@ -162,7 +164,10 @@ public class MainActivity extends Activity {
         Button copy=button("Copy text",()->readCellText(false));
         Button above=button("Copy from above",()->readCellText(true));
         copy.setEnabled(selected!=null&&!busy);above.setEnabled(selected!=null&&selected.row>1&&!busy);
-        flex(cellActions,copy);flex(cellActions,above);root.addView(cellActions);
+        flex(cellActions,copy);flex(cellActions,above);
+        Button clear=button("Clear cell",()->clearCell());
+        clear.setEnabled(selected!=null&&selected.occupied&&!busy);
+        flex(cellActions,clear);root.addView(cellActions);
     }
     private void tile(LinearLayout l,String value,int width,int color,Runnable tap){
         TextView t=label(value,14);t.setBackgroundColor(color);t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);t.setGravity(Gravity.CENTER_VERTICAL);
@@ -260,6 +265,25 @@ public class MainActivity extends Activity {
             notice=res.has("error")?(prefix+" "+res.optString("error")).trim():prefix;
             rows=res.optJSONArray("rows");maxRow=res.optInt("maxRow",maxRow);maxCol=res.optInt("maxCol",maxCol);render();
         });render();
+    }
+    private void clearCell(){
+        Target t=selected;if(t==null||!t.occupied||busy)return;
+        new AlertDialog.Builder(this).setTitle("Clear "+t.label()+"?")
+            .setMessage("This removes the contents without shifting cells or changing formatting.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->{
+                JSONObject q=cellQuery("clear",t.sheet,t.row,t.col);
+                try{q.put("token",t.token).put("replace",true);}catch(JSONException ex){return;}
+                notice="Clearing "+t.label()+"…";
+                request(q,res->{
+                    if(res.optBoolean("saved"))loadRows("Cleared "+t.label()+".");
+                    else{
+                        notice=res.optString("error","Excel did not confirm the clear.");
+                        if(notice.equals("Invalid worksheet or cell."))notice="Update the Windows receiver to clear cells.";
+                        if(res.optBoolean("conflict")||notice.startsWith("No confirmation"))selected=null;
+                        render();
+                    }
+                });render();
+            }).show();
     }
     private void readCellText(boolean above){
         Target t=selected;
@@ -415,7 +439,7 @@ public class MainActivity extends Activity {
                     Camera.CameraInfo info=new Camera.CameraInfo();int index=-1;
                     for(int i=0;i<Camera.getNumberOfCameras();i++){Camera.getCameraInfo(i,info);if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK){index=i;break;}}
                     if(index<0)throw new IOException();camera=Camera.open(index);
-                    camera.setDisplayOrientation(info.orientation);
+                    previewRotation=info.orientation;camera.setDisplayOrientation(info.orientation);
                     Camera.Parameters p=camera.getParameters();
                     if(p.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
                     Camera.Size best=null;
@@ -455,9 +479,23 @@ public class MainActivity extends Activity {
                     for(int y=0;y<size.height;y++)for(int x=0;x<size.width;x++)rotated[x*size.height+size.height-1-y]=data[y*size.width+x];
                     value=decode(rotated,size.height,size.width);
                 }
-                if(value==null&&!pairing&&id==scanId){
-                    Result skewed=AngleScan.scan(data,size.width,size.height,true,Collections.emptySet(),Collections.emptyList());
-                    if(skewed!=null)value=skewed.getText();
+                if(!pairing&&id==scanId){
+                    if(value==null){
+                        Result skewed=AngleScan.scan(data,size.width,size.height,true,Collections.emptySet(),Collections.emptyList());
+                        if(skewed!=null)value=skewed.getText();
+                    }
+                    if(value!=null){
+                        List<BatchScan.Code> codes=BatchScan.read(data,size.width,size.height);
+                        if(codes.size()>1){
+                            int[] pixels=new int[size.width*size.height];
+                            for(int i=0;i<pixels.length;i++){int gray=data[i]&255;pixels[i]=0xff000000|gray*0x010101;}
+                            android.graphics.Bitmap snap=android.graphics.Bitmap.createBitmap(pixels,size.width,size.height,android.graphics.Bitmap.Config.ARGB_8888);
+                            int rotation=previewRotation;
+                            runOnUiThread(()->{if(id==scanId&&scanning){stopCamera();scanning=false;showPicker(snap,codes,rotation);}});
+                            return;
+                        }
+                        if(codes.size()==1)value=codes.get(0).value;
+                    }
                 }
                 final String found=pairing&&!valueOrEmpty(value).startsWith("https://")?null:value;
                 runOnUiThread(()->{
@@ -468,6 +506,81 @@ public class MainActivity extends Activity {
                 });
             });
         });
+    }
+    private void showPicker(android.graphics.Bitmap snap,List<BatchScan.Code> codes,int rotation){
+        pickingCode=true;base();
+        root.addView(label("Choose a barcode for "+selected.label(),20));
+        root.addView(label("Tap a highlight or choose a value below.",14));
+        SnapshotView picture=new SnapshotView(snap,codes,rotation);
+        root.addView(picture,new LinearLayout.LayoutParams(-1,0,2));
+        ScrollView scroll=new ScrollView(this);LinearLayout list=new LinearLayout(this);list.setOrientation(1);scroll.addView(list);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        for(int i=0;i<codes.size();i++){
+            BatchScan.Code code=codes.get(i);
+            Button choose=button((i+1)+". "+code.value+"  ·  "+code.format,()->chooseSnapshotCode(code));
+            choose.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);list.addView(choose);
+        }
+        LinearLayout controls=line();
+        flex(controls,button("Cancel",()->{pickingCode=false;render();}));
+        flex(controls,button("Rescan",()->{pickingCode=false;openScanner(false);}));
+        root.addView(controls);
+    }
+    private void chooseSnapshotCode(BatchScan.Code code){if(pickingCode){pickingCode=false;render();send(code.value);}}
+    private final class SnapshotView extends View {
+        final android.graphics.Bitmap snap;
+        final List<BatchScan.Code> codes;
+        final android.graphics.Matrix map=new android.graphics.Matrix();
+        final List<android.graphics.RectF> locations=new ArrayList<>();
+        final android.graphics.Paint paint=new android.graphics.Paint(3);
+        final int rotation;
+        SnapshotView(android.graphics.Bitmap snap,List<BatchScan.Code> codes,int rotation){
+            super(MainActivity.this);this.snap=snap;this.codes=codes;this.rotation=rotation;
+            setContentDescription("Frozen camera frame with numbered barcode highlights. Choose a value below.");
+        }
+        @Override protected void onDraw(android.graphics.Canvas canvas){
+            canvas.drawColor(0xff182626);
+            map.setRotate(rotation);
+            android.graphics.RectF photo=new android.graphics.RectF(0,0,snap.getWidth(),snap.getHeight());
+            map.mapRect(photo);
+            map.postTranslate(-photo.left,-photo.top);
+            float scale=Math.min(getWidth()/photo.width(),getHeight()/photo.height());
+            map.postScale(scale,scale);
+            map.postTranslate((getWidth()-photo.width()*scale)/2,(getHeight()-photo.height()*scale)/2);
+            paint.setStyle(android.graphics.Paint.Style.FILL);canvas.drawBitmap(snap,map,paint);
+            locations.clear();
+            for(int i=0;i<codes.size();i++){
+                BatchScan.Code code=codes.get(i);
+                if(!code.located()){locations.add(null);continue;}
+                float[] pts=new float[code.points.length*2];
+                for(int j=0;j<code.points.length;j++){pts[j*2]=code.points[j].getX();pts[j*2+1]=code.points[j].getY();}
+                map.mapPoints(pts);
+                float l=pts[0],r=l,t=pts[1],b=t;
+                for(int j=2;j<pts.length;j+=2){l=Math.min(l,pts[j]);r=Math.max(r,pts[j]);t=Math.min(t,pts[j+1]);b=Math.max(b,pts[j+1]);}
+                android.graphics.RectF box=new android.graphics.RectF(l-dp(10),t-dp(10),r+dp(10),b+dp(10));
+                locations.add(box);
+                paint.setColor(0x3826e1a2);canvas.drawRoundRect(box,dp(5),dp(5),paint);
+                paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setColor(0xff36eaa7);paint.setStrokeWidth(dp(2));
+                canvas.drawRoundRect(box,dp(5),dp(5),paint);
+                paint.setStyle(android.graphics.Paint.Style.FILL);canvas.drawCircle(box.left+dp(9),box.top+dp(9),dp(10),paint);
+                paint.setColor(0xff0f2018);paint.setTextSize(dp(12));paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+                canvas.drawText(""+(i+1),box.left+dp(9),box.top+dp(13),paint);
+            }
+        }
+        @Override public boolean onTouchEvent(android.view.MotionEvent event){
+            if(event.getAction()==android.view.MotionEvent.ACTION_UP){
+                int hit=-1;float best=Float.MAX_VALUE;
+                for(int i=0;i<locations.size();i++){
+                    android.graphics.RectF box=locations.get(i);
+                    if(box!=null&&box.contains(event.getX(),event.getY())){
+                        float d=(float)Math.hypot(box.centerX()-event.getX(),box.centerY()-event.getY());
+                        if(d<best){best=d;hit=i;}
+                    }
+                }
+                if(hit>=0){performClick();chooseSnapshotCode(codes.get(hit));}
+            }
+            return true;
+        }
+        @Override public boolean performClick(){super.performClick();return true;}
     }
     private static String valueOrEmpty(String s){return s==null?"":s;}
     private String decode(byte[] b,int w,int h){

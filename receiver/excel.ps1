@@ -63,7 +63,7 @@ try {
                     $rows += ,$cells
                 }
                 Reply @{rows=$rows; maxRow=$s.Rows.Count; maxCol=$s.Columns.Count}
-            } elseif ($q.action -eq 'write') {
+            } elseif ($q.action -eq 'write' -or $q.action -eq 'clear') {
                 $cell = $s.Cells.Item($row,$col)
                 if ($cell.MergeCells) { throw 'Merged cells are not supported. Select a regular cell.' }
                 if ($cell.HasArray -or $cell.HasSpill -eq $true) { throw 'Select a cell outside the array formula.' }
@@ -73,9 +73,13 @@ try {
                 $oldFormula = $cell.Formula; $oldFormat = $cell.NumberFormat
                 $oldValue = $cell.Value2; $hadFormula = [bool]$cell.HasFormula
                 try {
-                    $cell.NumberFormat = '@'
+                    if ($q.action -eq 'clear') {
+                        [void]$cell.ClearContents()
+                    } else {
+                    $cell.NumberFormat = '@' 
                     $cell.Value2 = "'" + [string]$q.barcode
                     if ($cell.HasFormula -or [string]$cell.Value2 -cne [string]$q.barcode) { throw 'Excel did not store the barcode as exact text.' }
+                    }
                     $book.Save()
                 } catch {
                     $failure = $_

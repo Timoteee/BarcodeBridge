@@ -92,10 +92,14 @@ func routes(token string, call func(query) (json.RawMessage, error)) http.Handle
 			return
 		}
 		if q.Action != "sheets" {
-			if (q.Action != "write" && q.Action != "preview" && q.Action != "cellText") || q.Row < 1 || q.Row > 1048576 || q.Col < 1 || q.Col > 16384 || q.Sheet == "" || len(q.Sheet) > 128 {
+			if (q.Action != "write" && q.Action != "preview" && q.Action != "cellText" && q.Action != "clear") || q.Row < 1 || q.Row > 1048576 || q.Col < 1 || q.Col > 16384 || q.Sheet == "" || len(q.Sheet) > 128 {
 				fail(400, "Invalid worksheet or cell.")
 				return
 			}
+		}
+		if q.Action == "clear" && (len(q.Token) != 44 || !q.Replace || q.Barcode != "") {
+			fail(400, "Confirm clearing the selected cell and include its preview token.")
+			return
 		}
 		if q.Action == "write" {
 			if len(q.Token) != 44 || len(q.Barcode) == 0 || len(q.Barcode) > 2048 || strings.IndexFunc(q.Barcode, func(r rune) bool { return r < 32 || r == 127 }) >= 0 {

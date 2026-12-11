@@ -29,10 +29,10 @@ final class AngleScan {
             int step=Math.max(4,Math.min(w,h)/(single?48:80));
             for(int edge=0;edge<=across;edge+=step)for(int sign=1;sign>=(edge==0?1:-1);sign-=2){
                 double cx=(w-1)/2.0-edge*sign*dy,cy=(h-1)/2.0+edge*sign*dx;
-                int len=0;
+                int len=0, first=0;
                 for(int n=-radius;n<=radius;n++){
                     int x=(int)Math.round(cx+n*dx),r=(int)Math.round(cy+n*dy);
-                    if(x>=0&&x<w&&r>=0&&r<h)line[len++]=y[r*w+x];
+                    if(x>=0&&x<w&&r>=0&&r<h){if(len==0)first=n;line[len++]=y[r*w+x];}
                 }
                 if(len<64)continue;
                 for(int part=0;part<(single?1:3);part++){
@@ -43,6 +43,13 @@ final class AngleScan {
                             Result result=reader.decodeRow(edge,bits,HINTS);
                             String key=result.getBarcodeFormat()+"\u0000"+result.getText();
                             if(!known.contains(key)&&sightings.merge(key,1,Integer::sum)>=2){
+                                ResultPoint[] raw=result.getResultPoints();
+                                ArrayList<ResultPoint> translated=new ArrayList<>();
+                                if(raw!=null)for(ResultPoint p:raw)if(p!=null){
+                                    double n=first+(dir==0?start+p.getX():end-1-p.getX());
+                                    translated.add(new ResultPoint((float)(cx+n*dx),(float)(cy+n*dy)));
+                                }
+                                result=new Result(result.getText(),result.getRawBytes(),translated.toArray(new ResultPoint[0]),result.getBarcodeFormat());
                                 if(single)return result;
                                 known.add(key);output.add(result);
                                 if(known.size()>=BatchScan.LIMIT)return null;
