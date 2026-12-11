@@ -154,7 +154,7 @@ public class MainActivity extends Activity {
         TextView target=label(selected==null?"Tap a cell to choose where the barcode goes.":"Selected: "+selected.label(),16);root.addView(target);
         LinearLayout write=line();
         Button scan=button("Scan barcode",()->openScanner(false));
-        Button type=button("Enter manually",()->manual());
+        Button type=button("Enter text",()->manual());
         scan.setEnabled(selected!=null&&!busy);type.setEnabled(selected!=null&&!busy);
         if(scan.isEnabled()){scan.setBackgroundTintList(ColorStateList.valueOf(NAV));scan.setTextColor(Color.WHITE);}
         flex(write,scan);flex(write,type);root.addView(write);
@@ -258,9 +258,20 @@ public class MainActivity extends Activity {
     }
     private void manual(){
         if(busy||selected==null)return;
-        EditText i=new EditText(this);i.setSingleLine();i.setHint("Barcode");
-        new AlertDialog.Builder(this).setTitle("Enter barcode for "+selected.label()).setView(i).setNegativeButton("Cancel",null)
-          .setPositiveButton("Save",(d,w)->send(i.getText().toString())).show();
+        EditText input=new EditText(this);
+        input.setSingleLine();
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint("Text or barcode number");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Enter text for "+selected.label()).setView(input)
+          .setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String value=input.getText().toString();
+            if(value.trim().isEmpty()){input.setError("Enter text or a barcode number");return;}
+            if(value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>2048
+                ||value.chars().anyMatch(c->c<32||c==127)){input.setError("Use one line, up to 2,048 bytes");return;}
+            dialog.dismiss();send(value);
+        }));
+        dialog.show();
     }
     private void send(String barcode){
         Target t=selected;if(t==null||busy)return;
@@ -294,7 +305,7 @@ public class MainActivity extends Activity {
     }
     private void renderBatch(){
         root.addView(label(batch.entries.size()+" code"+(batch.entries.size()==1?"":"s")+" found",20));
-        root.addView(label(batchNotice.isEmpty()?"Assign each code to a cell or ignore it. Nothing is written until you save.":batchNotice,14));
+        root.addView(label(batchNotice.isEmpty()?"Choose cells for the codes you want. Done saves those codes and skips the rest.":batchNotice,14));
         ScrollView scroll=new ScrollView(this);
         LinearLayout list=new LinearLayout(this);list.setOrientation(1);scroll.addView(list);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
@@ -303,38 +314,48 @@ public class MainActivity extends Activity {
             LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setBackgroundColor(Color.WHITE);
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,0,0,dp(8));list.addView(card,p);
             TextView name=label((++i)+". "+e.code.value,17);name.setTextIsSelectable(true);card.addView(name);
-            String destination=e.saved?"Saved to "+e.target.label():e.ignored?"Ignored":e.target==null?"Not assigned":"Will "+(e.target.occupied?"replace ":"write to ")+e.target.label();
+            String destination=e.saved?"Saved to "+e.target.label():e.target==null?"Not selected":"Will "+(e.target.occupied?"replace ":"write to ")+e.target.label();
             card.addView(label(e.code.format+" · "+destination,14));
             if(!e.error.isEmpty())card.addView(label(e.error,14));
             if(!e.saved){
                 LinearLayout line=line();
                 Button choose=button(e.target==null?"Choose cell":"Change cell",()->{if(!busy&&!batchSaving){assigning=e;loadRows();}});
-                Button ignore=button("Ignore",()->{batch.ignore(e);render();});
-                choose.setEnabled(!busy&&!batchSaving);ignore.setEnabled(!busy&&!batchSaving&&!e.ignored);
-                flex(line,choose);flex(line,ignore);card.addView(line);
+                choose.setEnabled(!busy&&!batchSaving);flex(line,choose);
+                if(e.target!=null){
+                    Button clear=button("Clear cell",()->{batch.clear(e);render();});
+                    clear.setEnabled(!busy&&!batchSaving);flex(line,clear);
+                }
+                card.addView(line);
             }
         }
         LinearLayout actions=line();
-        Button discard=button(batch.pending()==0&&batch.undecided()==0?"Done":"Close review",()->finishBatch());
-        Button save=button("Save assigned ("+batch.pending()+")",()->{
-            batchSaving=true;batchNotice="Saving assigned codes…";saveNext();
+        Button discard=button("Cancel",()->finishBatch());
+        Button done=button("Done",()->{
+            if(batch.pending()==0){exitBatch();return;}
+            batchSaving=true;batchNotice="Saving selected codes…";saveNext();
         });
         discard.setEnabled(!busy&&!batchSaving);
-        save.setEnabled(!busy&&!batchSaving&&batch.pending()>0&&batch.undecided()==0);
-        flex(actions,discard);flex(actions,save);root.addView(actions);
-        if(batch.undecided()>0)root.addView(label("Choose a cell or tap Ignore for every remaining code.",13));
+        done.setEnabled(!busy&&!batchSaving);
+        flex(actions,discard);flex(actions,done);root.addView(actions);
+        root.addView(label(batch.pending()==1?"1 code selected":batch.pending()+" codes selected",13));
+    }
+    private void exitBatch(){
+        batch=null;assigning=null;loadRows();
     }
     private void finishBatch(){
         if(batchSaving||busy)return;
-        Runnable clear=()->{batch=null;assigning=null;loadRows();};
-        if(batch.pending()>0||batch.undecided()>0)new AlertDialog.Builder(this).setTitle("Discard unsaved codes?")
+        if(batch.pending()>0)new AlertDialog.Builder(this).setTitle("Discard unsaved assignments?")
             .setMessage("Any codes already saved in Excel will stay there.")
-            .setNegativeButton("Keep reviewing",null).setPositiveButton("Discard unsaved",(d,w)->clear.run()).show();
-        else clear.run();
+            .setNegativeButton("Keep reviewing",null).setPositiveButton("Discard",(d,w)->exitBatch()).show();
+        else exitBatch();
     }
     private void saveNext(){
         BatchPlan.Entry<Target> e=batch.next();
-        if(e==null){batchSaving=false;batchNotice="Finished. Check the saved cell next to each code.";render();return;}
+        if(e==null){
+            int count=0;for(BatchPlan.Entry<Target> entry:batch.entries)if(entry.saved)count++;
+            batchSaving=false;batch=null;assigning=null;
+            loadRows(count==1?"Saved 1 barcode.":"Saved "+count+" barcodes.");return;
+        }
         Target t=e.target;
         JSONObject q=cellQuery("write",t.sheet,t.row,t.col);
         try{q.put("token",t.token).put("barcode",e.code.value).put("replace",t.occupied);}catch(Exception ignored){}

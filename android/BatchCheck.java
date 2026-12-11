@@ -23,15 +23,16 @@ public class BatchCheck {
         for(BatchPlan.Entry<String> e:plan.entries)entries.put(e.code.value,e);
         BatchPlan.Entry<String> one=entries.get("000123"),two=entries.get("4006381333931"),ignored=entries.get("ignore-this");
         verify(one!=null&&two!=null&&ignored!=null,"Expected all exact payloads, including leading zeros");
-        verify(plan.undecided()==3&&plan.pending()==0,"No default writes");
+        verify(plan.pending()==0&&plan.next()==null,"No default writes");
         verify(plan.assign(one,"Inventory!C42",String::equalsIgnoreCase),"Assign first");
         verify(!plan.assign(two,"inventory!c42",String::equalsIgnoreCase),"Reject duplicate cell");
         verify(plan.assign(two,"Parts!B2",String::equalsIgnoreCase),"Assign a different sheet");
-        plan.ignore(ignored);
-        verify(plan.undecided()==0&&plan.pending()==2,"Two writes ready, one ignored");
+        verify(plan.assign(ignored,"Parts!D2",String::equalsIgnoreCase),"Assign optional code");
+        plan.clear(ignored);
+        verify(plan.pending()==2,"Two writes ready, one unselected");
         Set<BatchPlan.Entry<String>> saved=new HashSet<>();
         while (plan.next()!=null) {BatchPlan.Entry<String> e=plan.next();saved.add(e);e.saved=true;}
         verify(saved.equals(new HashSet<>(Arrays.asList(one,two))),"Only assigned codes saved");
-        System.out.println("Mixed UPC-family, Code 128 and QR capture: passed; assignment, duplicate prevention and ignore: passed.");
+        System.out.println("Mixed UPC-family, Code 128 and QR capture: passed; assignment, duplicate prevention, clearing and skipping unselected codes: passed.");
     }
 }

@@ -1,4 +1,4 @@
-BARCODE BRIDGE 1.1
+BARCODE BRIDGE 1.2
 Scan from Android into an Excel cell on your Windows PC
 
 1. On Windows, extract the ZIP. Close other copies of your workbook in Excel.
@@ -6,7 +6,7 @@ Scan from Android into an Excel cell on your Windows PC
    your first test. The receiver opens it in desktop Microsoft Excel and shows
    a pairing QR. Leave the receiver running. If Windows asks about network
    access, allow it for Private networks only, subject to your IT policy.
-2. On your Android phone, install Barcode-Bridge-1.1.apk and open Barcode Bridge.
+2. On your Android phone, install Barcode-Bridge-1.2.apk and open Barcode Bridge.
    If Android asks whether your file manager can install this APK, you can
    authorize that file manager for this install, then turn the permission off.
 3. Connect the PC and phone to the same trusted local network. Tap Scan pairing
@@ -26,7 +26,7 @@ disabled for the receiver session. Use the app as the sole editor while
 testing. Each successful scan saves the workbook immediately.
 
 For a quick check: make a copy, select a blank barcode cell on the phone,
-and use Enter manually with 000123. Look for 000123 in that exact Excel
+and use Enter text with 000123. Look for 000123 in that exact Excel
 cell. Then scan a real barcode. Try the same occupied cell and choose Cancel
 to check that the original is kept. Merged and array formula cells are blocked.
 The scanner handles common formats including UPC, EAN, Code 39, Code 128,
@@ -42,9 +42,10 @@ commercially code-signed. Do not disable Windows or company security controls.
 
 MULTIPLE BARCODES IN ONE CAPTURE
 On the worksheet screen tap Scan multiple barcodes, fit all codes in the
-camera frame, and tap Capture barcodes. Review the decoded values. Pick a
-worksheet cell for each code to keep, or tap Ignore. Identical detections
-are grouped, and two different codes can't use the same cell. Tap Save
-assigned when each code is decided. Writes are confirmed one by one, so
+camera frame, and tap Capture barcodes. Pick a worksheet cell for each code you want,
+then tap Done. Codes you did not select are skipped automatically. Identical
+detections are grouped, and two codes cannot use the same cell. Writes are confirmed one by one, so
 if a write stops the batch, confirmed saves remain in Excel. Check the
 workbook before retrying a write when no confirmation was received.
+
+Type a label, serial number, or barcode using Enter text on a selected cell.

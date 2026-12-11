@@ -6,7 +6,7 @@ final class BatchPlan<T> {
     static final class Entry<T> {
         final BatchScan.Code code;
         T target;
-        boolean ignored, saved;
+        boolean saved;
         String error="";
         Entry(BatchScan.Code code){this.code=code;}
     }
@@ -17,10 +17,9 @@ final class BatchPlan<T> {
         if(entry.saved)return false;
         for(Entry<T> other:entries)
             if(other!=entry&&other.target!=null&&same.test(target,other.target))return false;
-        entry.target=target;entry.ignored=false;entry.error="";return true;
+        entry.target=target;entry.error="";return true;
     }
-    void ignore(Entry<T> entry){if(!entry.saved){entry.target=null;entry.ignored=true;entry.error="";}}
+    void clear(Entry<T> entry){if(!entry.saved){entry.target=null;entry.error="";}}
     int pending(){int n=0;for(Entry<T> e:entries)if(e.target!=null&&!e.saved)n++;return n;}
-    int undecided(){int n=0;for(Entry<T> e:entries)if(e.target==null&&!e.ignored&&!e.saved)n++;return n;}
     Entry<T> next(){for(Entry<T> e:entries)if(e.target!=null&&!e.saved)return e;return null;}
 }
