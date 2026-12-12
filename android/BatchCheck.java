@@ -37,6 +37,11 @@ public class BatchCheck {
         verify(plan.assign(ignored,"Parts!D2",String::equalsIgnoreCase),"Assign optional code");
         plan.clear(ignored);
         verify(plan.pending()==2,"Two writes ready, one unselected");
+        one.check=true;
+        verify(plan.hasChecks()&&plan.next()==two,"A write with no response is not automatically replayed");
+        one.check=false;plan.block(one);
+        verify(plan.hasBlocked()&&plan.next()==two,"Changed cell needs reassignment before retry");
+        verify(plan.assign(one,"Inventory!C42",String::equalsIgnoreCase)&&!plan.hasBlocked(),"Explicit reassignment clears the block");
         Set<BatchPlan.Entry<String>> saved=new HashSet<>();
         while (plan.next()!=null) {BatchPlan.Entry<String> e=plan.next();saved.add(e);e.saved=true;}
         verify(saved.equals(new HashSet<>(Arrays.asList(one,two))),"Only assigned codes saved");

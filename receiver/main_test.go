@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,4 +106,37 @@ func TestCellWorkflow(t *testing.T) {
 		t.Fatal("confirmed clear", res, value)
 	}
 
+}
+
+func TestRecoveryReadAndAmbiguousWrite(t *testing.T) {
+	const book = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const stamp = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	calls := 0
+	h := routes("pair-key", func(q query) (json.RawMessage, error) {
+		calls++
+		if q.WorkbookID != book || q.Row != 42 || q.Col != 3 {
+			t.Fatalf("wrong recovery location: %+v", q)
+		}
+		if q.Action == "verify" && q.Barcode == "00017" {
+			return json.RawMessage(`{"matches":true}`), nil
+		}
+		return nil, fmt.Errorf("receiver disconnected")
+	})
+	do := func(action, identity string) (int, string) {
+		payload, _ := json.Marshal(query{Action: action, Sheet: "Inventory", Row: 42, Col: 3, Barcode: "00017", Token: stamp, WorkbookID: identity})
+		r := httptest.NewRequest("POST", "/api", bytes.NewReader(payload))
+		r.Header.Set("Authorization", "Bearer pair-key")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	if code, _ := do("verify", ""); code != 400 || calls != 0 {
+		t.Fatal("unbound recovery was allowed", code, calls)
+	}
+	if code, body := do("write", book); code != 503 || !strings.Contains(body, `"uncertain":true`) {
+		t.Fatal(code, body)
+	}
+	if code, body := do("verify", book); code != 200 || !strings.Contains(body, `"matches":true`) || calls != 2 {
+		t.Fatal(code, body, calls)
+	}
 }

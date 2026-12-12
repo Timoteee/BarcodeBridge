@@ -1,4 +1,4 @@
-BARCODE BRIDGE 1.4
+BARCODE BRIDGE 1.5 PREVIEW
 Scan from Android into an Excel cell on your Windows PC
 
 1. On Windows, extract the ZIP. Close other copies of your workbook in Excel.
@@ -6,7 +6,7 @@ Scan from Android into an Excel cell on your Windows PC
    your first test. The receiver opens it in desktop Microsoft Excel and shows
    a pairing QR. Leave the receiver running. If Windows asks about network
    access, allow it for Private networks only, subject to your IT policy.
-2. On your Android phone, install Barcode-Bridge-1.4.apk and open Barcode Bridge.
+2. On your Android phone, install Barcode-Bridge-1.5-Preview.apk and open Barcode Bridge.
    If Android asks whether your file manager can install this APK, you can
    authorize that file manager for this install, then turn the permission off.
 3. Connect the PC and phone to the same trusted local network. Tap Scan pairing
@@ -60,3 +60,8 @@ use the copy shortcuts.
 Clear cell removes the selected cell’s contents after confirmation. It does
 not shift cells or change formatting. In a single scan with more than one
 barcode, tap a highlight or choose its decoded value. Update both apps.
+
+VERSION 1.5 PREVIEW
+Use the new Android preview and this receiver together. See
+INVENTORY-WORKFLOW.md for advance-on-save, device column layouts, connection
+status, and how to check an interrupted Excel write before retrying.
