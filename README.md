@@ -10,6 +10,8 @@
 | --- | --- |
 | Pick a cell in the worksheet preview, then scan a barcode. | Capture several barcodes in one frame. Assign cells only to the codes you want, then tap **Done**. Unselected codes are skipped. |
 
+See [Inventory workflow and test checklist](docs/INVENTORY-WORKFLOW.md) for the 1.5 preview. The UI illustrations below show version 1.4.
+
 ## Interface previews
 
 Illustrations with fictional data, not captures from a physical device.
@@ -35,7 +37,7 @@ Requires Android 7+, 64-bit Windows 10/11, and desktop Microsoft Excel. The Wind
 - Shows worksheet values, row numbers and column letters. Jump directly to a cell such as `C42`.
 - **Copy text** copies the selected cell to your phone clipboard. **Copy from above** repeats the value one row up, without copying a formula or formatting.
 - Reads sideways and angled linear labels, including UPC/EAN, Code 39/128, QR, Data Matrix and other ZXing formats. Decoding runs on the phone.
-- **Enter text** lets you type a label, serial number, or barcode into the selected cell.
+- **Enter text** fills a blank cell. **Edit text** opens a filled cell with its full current value, ready to change.
 - Preserves leading zeroes and writes literal text. Asks before overwriting and refuses a write if the cell changed since preview.
 - Uses encrypted local pairing. The PC receiver starts a fresh session on launch; stop it when you're done.
 

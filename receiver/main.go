@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -34,14 +33,36 @@ import (
 //go:embed excel.ps1
 var excelScript []byte
 
+//go:embed pairing.html
+var pairingPage string
+
+type receiverStatus struct {
+	sync.Mutex
+	Book string    `json:"book"`
+	Seen time.Time `json:"seen"`
+	Last string    `json:"last"`
+}
+
+func (s *receiverStatus) read() { s.Lock(); defer s.Unlock(); s.Seen = time.Now() }
+func (s *receiverStatus) saved(q query) {
+	s.Lock()
+	defer s.Unlock()
+	col := ""
+	for n := q.Col; n > 0; n = (n - 1) / 26 {
+		col = string(rune('A'+(n-1)%26)) + col
+	}
+	s.Last = fmt.Sprintf("%s!%s%d", q.Sheet, col, q.Row)
+}
+
 type query struct {
-	Action  string `json:"action"`
-	Sheet   string `json:"sheet"`
-	Row     int    `json:"row"`
-	Col     int    `json:"col"`
-	Token   string `json:"token"`
-	Barcode string `json:"barcode"`
-	Replace bool   `json:"replace"`
+	Action     string `json:"action"`
+	Sheet      string `json:"sheet"`
+	Row        int    `json:"row"`
+	Col        int    `json:"col"`
+	Token      string `json:"token"`
+	Barcode    string `json:"barcode"`
+	Replace    bool   `json:"replace"`
+	WorkbookID string `json:"workbookId,omitempty"`
 }
 type bridge struct {
 	sync.Mutex
@@ -92,7 +113,7 @@ func routes(token string, call func(query) (json.RawMessage, error)) http.Handle
 			return
 		}
 		if q.Action != "sheets" {
-			if (q.Action != "write" && q.Action != "preview" && q.Action != "cellText" && q.Action != "clear") || q.Row < 1 || q.Row > 1048576 || q.Col < 1 || q.Col > 16384 || q.Sheet == "" || len(q.Sheet) > 128 {
+			if (q.Action != "write" && q.Action != "preview" && q.Action != "cellText" && q.Action != "clear" && q.Action != "verify") || q.Row < 1 || q.Row > 1048576 || q.Col < 1 || q.Col > 16384 || q.Sheet == "" || len(q.Sheet) > 128 {
 				fail(400, "Invalid worksheet or cell.")
 				return
 			}
@@ -101,15 +122,20 @@ func routes(token string, call func(query) (json.RawMessage, error)) http.Handle
 			fail(400, "Confirm clearing the selected cell and include its preview token.")
 			return
 		}
-		if q.Action == "write" {
-			if len(q.Token) != 44 || len(q.Barcode) == 0 || len(q.Barcode) > 2048 || strings.IndexFunc(q.Barcode, func(r rune) bool { return r < 32 || r == 127 }) >= 0 {
+		if q.Action == "write" || q.Action == "verify" {
+			if (q.Action == "write" && len(q.Token) != 44) || len(q.Barcode) == 0 || len(q.Barcode) > 2048 || strings.IndexFunc(q.Barcode, func(r rune) bool { return r < 32 || r == 127 }) >= 0 {
 				fail(400, "Use one line of text, up to 2,048 bytes.")
 				return
 			}
 		}
+		if (q.Action == "verify" && len(q.WorkbookID) != 44) || (q.WorkbookID != "" && len(q.WorkbookID) != 44) {
+			fail(400, "Refresh the workbook connection.")
+			return
+		}
 		raw, err := call(q)
 		if err != nil {
-			fail(503, "Excel is not responding. Reopen the Windows receiver.")
+			w.WriteHeader(503)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": "Excel is not responding. Reopen the Windows receiver.", "uncertain": q.Action == "write" || q.Action == "clear"})
 			return
 		}
 		_, _ = w.Write(raw)
@@ -189,7 +215,16 @@ func run() error {
 	var listeners []net.Listener
 	type card struct{ Address, PNG string }
 	var cards []card
-	srv := &http.Server{Handler: routes(token, b.call), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 8192}
+	state := &receiverStatus{Book: result.Book}
+	srv := &http.Server{Handler: routes(token, func(q query) (json.RawMessage, error) {
+		state.read()
+		raw, err := b.call(q)
+		var obj struct{ Saved bool }
+		if err == nil && json.Unmarshal(raw, &obj) == nil && obj.Saved {
+			state.saved(q)
+		}
+		return raw, err
+	}), ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 8 * time.Second, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 8192}
 	defer srv.Close()
 	fmt.Printf("\nWorkbook: %s\nAndroid: choose Scan pairing QR. Use the IP for your Wi-Fi/Ethernet adapter.\n\n", result.Book)
 	for _, ip := range ips {
@@ -215,14 +250,65 @@ func run() error {
 		return errors.New("Could not start receiver on port 48721")
 	}
 	if len(cards) > 0 {
-		page := template.Must(template.New("pair").Parse(`<!doctype html><meta charset="utf-8"><title>Pair Barcode Bridge</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:18px system-ui;color:#16382c;background:#edf4ee;margin:3rem}h1{margin-bottom:.5rem}main{display:flex;flex-wrap:wrap;gap:1rem}article{background:white;padding:1rem;border-radius:1rem;text-align:center}img{display:block}</style><h1>Pair Barcode Bridge</h1><p>Open Barcode Bridge on Android and tap <b>Scan pairing QR</b>. Keep the Windows receiver open. Don’t share these pairing codes.</p><main>{{range .}}<article><strong>{{.Address}}</strong><img width="300" height="300" alt="Pairing QR" src="data:image/png;base64,{{.PNG}}"></article>{{end}}</main>`))
-		var html bytes.Buffer
-		if page.Execute(&html, cards) == nil {
-			pairingFile := filepath.Join(paths, "Pair Barcode Bridge.html")
-			if os.WriteFile(pairingFile, html.Bytes(), 0600) == nil {
-				fmt.Println("If the QR window does not open, use the QR above.")
-				_ = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", pairingFile).Start()
+		local, localErr := net.Listen("tcp4", "127.0.0.1:0")
+		if localErr == nil {
+			var random [18]byte
+			if _, e := rand.Read(random[:]); e != nil {
+				_ = local.Close()
+				return e
 			}
+			key := base64.RawURLEncoding.EncodeToString(random[:])
+			scope := "/" + key
+			page := template.Must(template.New("pair").Parse(pairingPage))
+			mux := http.NewServeMux()
+			mux.HandleFunc(scope+"/", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != scope+"/" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_ = page.Execute(w, cards)
+			})
+			mux.HandleFunc(scope+"/status", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					w.WriteHeader(405)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Cache-Control", "no-store")
+				state.Lock()
+				defer state.Unlock()
+				_ = json.NewEncoder(w).Encode(state)
+			})
+			mux.HandleFunc(scope+"/choose", func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.Header.Get("X-Barcode-Bridge") != "local" {
+					w.WriteHeader(403)
+					return
+				}
+				// A workbook switch invalidates old previews at the Excel bridge.
+				w.Header().Set("Content-Type", "application/json")
+				response, e := b.call(query{Action: "chooseWorkbook"})
+				if e != nil {
+					http.Error(w, "Excel is not responding", 503)
+					return
+				}
+				var selected struct{ Book string }
+				if json.Unmarshal(response, &selected) == nil && selected.Book != "" {
+					state.Lock()
+					state.Book = selected.Book
+					state.Last = ""
+					state.Unlock()
+				}
+				_, _ = w.Write(response)
+			})
+			localServer := &http.Server{Handler: mux, ReadHeaderTimeout: 4 * time.Second, MaxHeaderBytes: 8192}
+			defer localServer.Close()
+			go func() { _ = localServer.Serve(local) }()
+			location := "http://" + local.Addr().String() + scope + "/"
+			fmt.Println("Receiver window:", location)
+			_ = exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe"), "url.dll,FileProtocolHandler", location).Start()
 		}
 	}
 	fmt.Println("Keep this window open. Press Ctrl+C to stop pairing and close the receiver.")

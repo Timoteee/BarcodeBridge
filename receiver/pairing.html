@@ -1,0 +1,27 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Barcode Bridge · Receiver</title>
+<style>body{font:16px system-ui;color:#18372e;background:#edf4ee;margin:2rem auto;padding:0 1rem;max-width:780px}h1{margin-bottom:.35em}.status{background:#163c30;color:white;padding:1rem;border-radius:14px}button{font:inherit;padding:.65rem 1rem}main{display:flex;gap:1rem;flex-wrap:wrap}article{padding:1rem;background:white;border-radius:14px;text-align:center}img{display:block;width:220px;max-width:100%;margin-top:.7rem}#error{min-height:1.4em;color:#8c310e}</style>
+<h1>Barcode Bridge</h1><p>Windows receiver</p><section class=status aria-live=polite><strong id=state>Waiting for phone</strong><p id=workbook>Reading workbook…</p><p id=last>No confirmed writes yet.</p></section>
+<p><button id=choose>Choose another workbook</button></p><p id=error role=status></p>
+<h2>Pair or refresh your phone</h2><p>Make sure both devices are on the same local network. Open Barcode Bridge and tap <b>Scan pairing QR</b>. Keep the receiver running.</p>
+<main>{{range .}}<article><strong>{{.Address}}</strong><img alt="Android pairing QR" src="data:image/png;base64,{{.PNG}}"></article>{{end}}</main>
+<details><summary>Can’t connect?</summary><p>Use the PC’s Wi-Fi or Ethernet address, not a VPN adapter. Guest Wi-Fi may block local devices. Check Windows Firewall settings for private networks.</p></details>
+<script>
+let latest, note=document.querySelector('#error'), choose=document.querySelector('#choose');
+async function status(){
+ try{
+  const res=await fetch('status',{cache:'no-store'});if(!res.ok)throw Error();
+  const data=await res.json(), seen=Date.parse(data.seen), active=seen>0&&Date.now()-seen<30000;
+  const next=[active?'Connected · recent phone activity':(seen>0?'Idle · awaiting phone activity':'Waiting for phone'),'Workbook: '+data.book,data.last?'Last confirmed write: '+data.last:'No confirmed writes yet.'];
+  if(String(latest)!==String(next)){['state','workbook','last'].forEach((id,i)=>document.querySelector('#'+id).textContent=next[i]);latest=next;}
+ }catch(e){document.querySelector('#state').textContent='Receiver offline';}
+}
+choose.onclick=async()=>{
+ choose.disabled=true;note.textContent='Choose a workbook in the Windows file picker.';
+ try{
+  const res=await fetch('choose',{method:'POST',headers:{'X-Barcode-Bridge':'local'}});const data=await res.json();
+  note.textContent=data.error || (data.cancelled?'No change.':'Workbook selected. Refresh the worksheet list on your phone.');
+ }catch(e){note.textContent='Could not confirm a workbook change. Check the receiver.';}
+ finally{choose.disabled=false;status();}
+};
+status();setInterval(status,3000);
+</script></html>
